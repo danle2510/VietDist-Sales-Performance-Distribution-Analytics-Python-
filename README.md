@@ -120,5 +120,173 @@ def parse_file(content, filename):
 **Rule:** every column is stored as **text**, so **one bad value cannot break a load**. Each row gets **4 metadata columns**: **`source_file`**, **`source_platform`**, **`ingested_at`**, **`batch_id`**.
 
 ### ⚡ 3️⃣ One Loader for All Files, with No Duplicate Loads
-`load_all.py` loads **every file in the folder**
-📬 **Contact:** [LinkedIn](https://www.linkedin.com/in/<your-handle>)
+`load_all.py` loads **every file in the folder** into its own Bronze table. It **reads the ingest log first** and **skips files already loaded successfully**, so the pipeline **can be re-run safely**.
+
+<details>
+<summary><b>Click to expand — load_all.py</b></summary>
+
+```python
+def run():
+    batch_id = str(uuid.uuid4())
+    engine = get_engine()
+    files = list_files_in_folder(FOLDER_ID)
+    files = [f for f in files if f['name'].lower().endswith(SUPPORTED)]
+    skip = get_loaded_files(engine)                 # files already loaded = SUCCESS in ingest_log
+    files = [f for f in files if f['name'] not in skip]
+
+    for f in files:
+        load_one_file(engine, f, batch_id)          # parse → add metadata → load → write log
+```
+
+Every file writes **SUCCESS** or **FAILED** (with the error message) to `raw.ingest_log`.
+
+</details>
+
+### ⚠ 4️⃣ Multi-Version Sales Targets
+**Challenge:** the target workbook gets a **new sheet every time the plan is revised** (**v1, v2…**).
+
+**Action:** `load_sales_target.py` reads **every sheet**, keeps the **sheet name** for each row, **skips sheets already loaded**, and **NEVER overwrites** an older version.
+
+---
+
+## 🧹 Data Cleaning & Testing (Silver Layer)
+
+### 1️⃣ Cleaning Rules
+Applied to **all 10 staging models** (`stg_customers`, `stg_products`, `stg_employees`, `stg_distributor_orders`…):
+- ✔️ **Cast** columns to their **correct data type**
+- ✔️ **Trim** text and **remove** empty or `'nan'` values
+- ✔️ **Deduplicate** by keeping the **latest row** per business key (`ROW_NUMBER() … ORDER BY ingested_at DESC`)
+
+### 2️⃣ Data Quality Tests
+Each model ends with a **test query** that returns **PASS / FAIL** for every rule. **Target: 0 failures.**
+
+<details>
+<summary><b>Click to expand — Tests for stg_sales_transactions</b></summary>
+
+```sql
+WITH tests AS (
+    SELECT 'not_null: order_id' AS test, COUNT(*) AS failures
+    FROM silver.stg_sales_transactions WHERE order_id IS NULL
+    UNION ALL
+    SELECT 'unique: (order_id, product_id)', COUNT(*)
+    FROM (SELECT order_id, product_id FROM silver.stg_sales_transactions
+          GROUP BY order_id, product_id HAVING COUNT(*) > 1) t
+    UNION ALL
+    SELECT 'net_amount = gross_amount - discount_amount', COUNT(*)
+    FROM silver.stg_sales_transactions
+    WHERE ABS(net_amount - (gross_amount - discount_amount)) > 1
+)
+SELECT test, failures,
+       CASE WHEN failures = 0 THEN 'PASS' ELSE 'FAIL' END AS status
+FROM tests;
+```
+
+</details>
+
+### ⚡ 3️⃣ Target Versioning Logic
+| Target month | v1 (Jan) | v2 (Jul) | Version in effect |
+|---|---|---|---|
+| **Jan – Jun** | ✓ | | **v1** |
+| **Jul – Dec** | ✓ | ✓ | **v2** |
+
+➡️ **Solution:** for each **rep × month**, the **highest version number** is the one in effect (**`is_latest = TRUE`**). **`valid_from` / `valid_to`** record when each version was in use. **A future v3 works without any code change.**
+
+```sql
+ROW_NUMBER() OVER (
+    PARTITION BY employee_id, year, month
+    ORDER BY version_number DESC, version_date DESC
+) AS version_rank,                                   -- version_rank = 1  →  is_latest
+LEAD(version_date) OVER (
+    PARTITION BY employee_id, year, month
+    ORDER BY version_number
+) AS next_version_date                               -- next_version_date - 1  →  valid_to
+```
+
+✔️ **Tested:** each rep and month has **exactly 1 latest version**, Jan–Jun = **v1**, Jul–Dec = **v2**, and **no rows lost**.
+
+---
+
+## ⭐ Data Modeling (Gold Layer)
+
+### 1️⃣ Data Model
+
+![Data Model](images/data_model.png)
+
+<details>
+<summary><b>Click to expand — Tables</b></summary>
+
+| Table | Type | History |
+|---|---|---|
+| **`dim_date`** | Dimension, with **fiscal year (Sep–Aug)** | Static |
+| **`dim_employees`** | Dimension | **SCD Type 2** |
+| **`dim_distributors`** | Dimension | **SCD Type 2** |
+| **`dim_customers`** | Dimension | SCD Type 1 |
+| **`dim_products`** | Dimension | SCD Type 1 |
+| **`dim_promotions`** | Dimension: campaign, budget, discount, duration | — |
+| **`bridge_promotion_products`** | Bridge: **1 product can be in many campaigns** | — |
+| **`fact_sales`** | Fact: <!-- TODO: grain, e.g. 1 row per order line --> | — |
+| **`fact_targets`** | Fact: **rep × month × version** | **Temporal** |
+| **`fact_returns`** | Fact: returned goods | — |
+| **`fact_distributor_orders`** | Fact: distributor orders, **delivered vs ordered**, delivery dates | — |
+| **`mart_distributor_performance`** | Mart: orders, **fill rate**, **on-time rate** | — |
+| **`mart_promotion_effectiveness`** | Mart: sales **before vs during** each campaign, **budget used** | — |
+
+</details>
+
+➡️ **Many-to-many solved with a bridge table:** one product can join **several promotions at once**, so `bridge_promotion_products` sits between `dim_products` and `dim_promotions`.
+
+### 2️⃣ Fact Sales
+
+<!-- TODO: add fact_sales description and SQL snippet -->
+
+### ⚡ 3️⃣ SCD Type 2 — Reps Who Changed Region
+**Problem:** `employee_master` has **only 1 row per rep** and **no history**, yet **5 reps moved region or team in July**.
+
+➡️ **Solution:** rebuild the history **from the target versions** (the region in v1 vs v2). The old record is **closed** and a new one is **opened**. Each rep gets a **surrogate key** (`employee_sk`), and facts join **BY DATE**:
+
+```sql
+LEFT JOIN gold.dim_employees d
+       ON d.employee_code = f.employee_id
+      AND f.order_date BETWEEN d.effective_from AND d.effective_to
+```
+
+✔️ **Tested:** **1 current record per rep**, **no gaps or overlaps** between periods, and **every sale matches exactly 1 rep record**.
+
+### 4️⃣ Temporal Query — "What was the target on that day?"
+`fact_targets` can answer **as-of questions**. For example, the **August target** seen on **15 Jun** shows **v1**, and seen on **1 Aug** it shows **v2**:
+
+```sql
+SELECT plan_version, SUM(target_revenue)
+FROM gold.fact_targets
+WHERE year = 2024 AND month = 8
+  AND valid_from <= DATE '2024-06-15'
+  AND (valid_to IS NULL OR valid_to >= DATE '2024-06-15')
+GROUP BY plan_version;
+```
+
+### 5️⃣ Fiscal Year
+**Fiscal year = 1 Sep – 31 Aug.** September is **fiscal month 1** and August is **fiscal month 12**.
+```sql
+CASE WHEN m >= 9 THEN y ELSE y - 1 END   AS fiscal_year,
+((m + 3) % 12) + 1                       AS fiscal_month
+```
+
+---
+
+## 📊 Visualization & Analysis
+
+### 1️⃣ Sales Performance Overview
+![Sales Performance](images/sales_performance.png)
+
+- **KPIs:** **Net Revenue**, **Target**, **Achievement %**, **Forecast %**, **Returns**, **Active Customers**
+- **Visuals:** Actual vs Target by month, **Actual vs Plan Version**, **Top 10 customers**, **Employee ranking**, **Product performance**
+
+### 2️⃣ Distribution & Channel Performance
+![Distribution & Channel](images/distribution_channel.png)
+
+- **KPIs:** **Total Orders**, **Order Value**, **Fill Rate (OTIF)**, **On-time Rate**, **Active Distributors**, **Avg Lead Time**
+- **Visuals:** Order trend, **Channel mix**, **Region × Tier**, **Distributor performance**, **Promotion before vs during**
+
+---
+
+
