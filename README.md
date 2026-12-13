@@ -279,18 +279,27 @@ CASE WHEN m >= 9 THEN y ELSE y - 1 END   AS fiscal_year,
 
 <img width="1447" height="797" alt="image" src="https://github.com/user-attachments/assets/d6546ce3-7102-4b0a-a8ac-72950cadcec0" />
 
-
-- **KPIs:** **Net Revenue**, **Target**, **Achievement %**, **Forecast %**, **Returns**, **Active Customers**
-- **Visuals:** Actual vs Target by month, **Actual vs Plan Version**, **Top 10 customers**, **Employee ranking**, **Product performance**
+**KPIs:** **Net Revenue**, **Target** (plan version in effect), **Achievement %**, **Revenue MoM % (Dec vs Nov)**, **Forecast Achieve %**, **Returns**, **Active Customers**
+- **Visuals:** Actual vs Target by month, **Actual vs Plan Version** (v1 / v2 by quarter), **Top 10 customers**, **Employee ranking**, **Product performance** (in vs outside promotion)
+- **Filters:** Region, Team, Category, Sub Category, Employee, Plan Version
 
 ### 2️⃣ Distribution & Channel Performance
 
 <img width="1448" height="799" alt="image" src="https://github.com/user-attachments/assets/eea12b06-a38b-4e53-8ad2-f685a3b3f683" />
 
 
-- **KPIs:** **Total Orders**, **Order Value**, **Fill Rate (OTIF)**, **On-time Rate**, **Active Distributors**, **Avg Lead Time**
-- **Visuals:** Order trend, **Channel mix**, **Region × Tier**, **Distributor performance**, **Promotion before vs during**
+- **KPIs:** **Total Orders**, **Order Value**, **Fill Rate (OTIF)**, **On-time Rate**, **Active Distributors**, **Inactive Distributors (no order in 30+ days)**, **Avg Lead Time**
+- **Visuals:** Order value & orders trend, **Channel mix**, **Region × Tier**, **Distributor performance** (with **MoM %**), **Promotion before vs during**
+- **Filters:** Month, Channel, Region, Tier
 
 ---
 
+## 🔎 Insight & Recommendation
 
+| # | 🔍 Insight | ➡️ Recommendation |
+|---|---|---|
+| 1 | **Achievement is only 49.5%**: targets were set at **about 2× actual sales** all year, yet a few reps **exceed 300%** (Ngô Minh An 339.9%, Phạm Thanh Bình 335.9%). | **Review how targets are set**: they look unrealistic. **Study the top reps** and share their approach. |
+| 2 | **Fill rate (34.4%)** and **on-time rate (40.7%)** are **LOW**: about **2 in 3 orders** are late or short. | **Find the distributors and SKUs** behind late or short deliveries and fix stock or lead time first. |
+| 3 | **Traditional Trade** makes up **42%** of order value, ahead of **E-commerce (31%)** and **Modern Trade (27%)**. | **Prioritize stock and delivery** for Traditional Trade distributors. |
+| 4 | **Year-end peak:** revenue grew **+35.6%** in **Dec vs Nov**, and **January and December** are the strongest months. | **Plan inventory and staffing ahead** of the Dec–Jan peak. |
+| 5 | **Store-opening promotions (CT_KHAI_TRUONG)** lift sales sharply, while some **seasonal campaigns** (CT_HE_2024_10, CT_XUAN_2024_06) sell **less during** than before. | **Keep store-opening campaigns**, and **review seasonal ones** with uplift % and ROI. |
