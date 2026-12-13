@@ -210,7 +210,7 @@ LEAD(version_date) OVER (
 
 ### 1️⃣ Data Model
 
-![Data Model](images/data_model.png)
+
 
 <details>
 <summary><b>Click to expand — Tables</b></summary>
