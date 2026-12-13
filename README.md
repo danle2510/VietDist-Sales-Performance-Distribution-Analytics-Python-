@@ -276,13 +276,17 @@ CASE WHEN m >= 9 THEN y ELSE y - 1 END   AS fiscal_year,
 ## 📊 Visualization & Analysis
 
 ### 1️⃣ Sales Performance Overview
-![Sales Performance](images/sales_performance.png)
+
+<img width="1447" height="797" alt="image" src="https://github.com/user-attachments/assets/d6546ce3-7102-4b0a-a8ac-72950cadcec0" />
+
 
 - **KPIs:** **Net Revenue**, **Target**, **Achievement %**, **Forecast %**, **Returns**, **Active Customers**
 - **Visuals:** Actual vs Target by month, **Actual vs Plan Version**, **Top 10 customers**, **Employee ranking**, **Product performance**
 
 ### 2️⃣ Distribution & Channel Performance
-![Distribution & Channel](images/distribution_channel.png)
+
+<img width="1448" height="799" alt="image" src="https://github.com/user-attachments/assets/eea12b06-a38b-4e53-8ad2-f685a3b3f683" />
+
 
 - **KPIs:** **Total Orders**, **Order Value**, **Fill Rate (OTIF)**, **On-time Rate**, **Active Distributors**, **Avg Lead Time**
 - **Visuals:** Order trend, **Channel mix**, **Region × Tier**, **Distributor performance**, **Promotion before vs during**
